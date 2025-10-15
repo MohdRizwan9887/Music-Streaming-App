@@ -1,0 +1,165 @@
+version: '3.8'
+
+services:
+  # MongoDB for music catalog
+  mongodb:
+    image: mongo:6.0
+    container_name: music_mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password
+      MONGO_INITDB_DATABASE: musicdb
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - music_network
+    restart: unless-stopped
+
+  # Redis for caching and sessions
+  redis:
+    image: redis:7-alpine
+    container_name: music_redis
+    ports:
+      - "6379:6379"
+    networks:
+      - music_network
+    restart: unless-stopped
+
+  # Auth Service
+  auth-service:
+    build: ./auth-service
+    container_name: auth_service
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - JWT_SECRET=your_jwt_secret_key
+      - MONGO_URI=mongodb://admin:password@mongodb:27017/auth?authSource=admin
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - music_network
+    restart: unless-stopped
+
+  # Music Catalog Service
+  music-catalog:
+    build: ./music-catalog
+    container_name: music_catalog
+    ports:
+      - "3002:3002"
+    environment:
+      - PORT=3002
+      - MONGO_URI=mongodb://admin:password@mongodb:27017/music_catalog?authSource=admin
+      - STREAM_PUBLIC_BASE=http://localhost:3004
+      - CORS_ORIGIN=http://localhost:3000
+    depends_on:
+      - mongodb
+    networks:
+      - music_network
+    restart: unless-stopped
+
+  # Upload Service
+  upload-service:
+    build: ./upload-service
+    container_name: upload_service
+    ports:
+      - "3003:3003"
+    environment:
+      - PORT=3003
+      - MONGO_URI=mongodb://admin:password@mongodb:27017/music_catalog?authSource=admin
+      - UPLOAD_DIR=/app/uploads
+      - CORS_ORIGIN=http://localhost:3000
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      - mongodb
+    networks:
+      - music_network
+    restart: unless-stopped
+
+  # Streaming Service
+  streaming-service:
+    build: ./streaming-service
+    container_name: streaming_service
+    ports:
+      - "3004:3004"
+    environment:
+      - PORT=3004
+      - MONGO_URI=mongodb://admin:password@mongodb:27017/music_catalog?authSource=admin
+      - UPLOAD_DIR=/app/uploads
+      - CORS_ORIGIN=http://localhost:3000
+    volumes:
+      - uploads_data:/app/uploads
+      - streams_data:/app/streams
+    depends_on:
+      - mongodb
+    networks:
+      - music_network
+    restart: unless-stopped
+
+  # Playlist Service
+  playlist-service:
+    build: ./playlist-service
+    container_name: playlist_service
+    ports:
+      - "3005:3005"
+    environment:
+      - PORT=3005
+      - MONGO_URI=mongodb://admin:password@mongodb:27017/playlist_service?authSource=admin
+      - REDIS_URL=redis://redis:6379
+      - CORS_ORIGIN=http://localhost:3000
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - music_network
+    restart: unless-stopped
+
+  # Search Service
+  search-service:
+    build: ./search-service
+    container_name: search_service
+    ports:
+      - "3006:3006"
+    environment:
+      - PORT=3006
+      - MONGO_URI=mongodb://admin:password@mongodb:27017/search_service?authSource=admin
+      - REDIS_URL=redis://redis:6379
+      - CORS_ORIGIN=http://localhost:3000
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - music_network
+    restart: unless-stopped
+
+  # Frontend
+  frontend:
+    build: ./frontend
+    container_name: music_frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - auth-service
+      - music-catalog
+      - streaming-service
+      - playlist-service
+      - search-service
+      - upload-service
+    networks:
+      - music_network
+    restart: unless-stopped
+
+volumes:
+  mongodb_data:
+  uploads_data:
+  streams_data:
+
+networks:
+  music_network:
+    driver: bridge
+
